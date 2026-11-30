@@ -9,6 +9,7 @@ import {
   refreshTeamLeadAssignmentMonths,
   TEAM_LEAD_SCHEDULE_ASSIGNMENT_EVENT,
   type ScheduleAssignmentPersonStats,
+  type ScheduleAssignmentInternationalTrip,
   type ScheduleAssignmentYearStats,
 } from "@/lib/team-lead/storage";
 import { getTeamLeadEvaluationMonthKeys } from "@/lib/team-lead/evaluation-year";
@@ -23,6 +24,39 @@ type SortKey = "name" | "total" | "dayTrip" | "domesticTrip" | "internationalTri
 function getMonthLabel(monthKey: string) {
   const [year, month] = monthKey.split("-");
   return `${year.slice(2)}.${Number(month)}월`;
+}
+
+function formatTripDate(dateKey: string, withYear: boolean) {
+  const [year, month, day] = dateKey.split("-");
+  if (!year || !month || !day) return dateKey;
+  return `${withYear ? `${year.slice(2)}.` : ""}${Number(month)}.${Number(day)}`;
+}
+
+function formatTripPeriod(period: ScheduleAssignmentInternationalTrip) {
+  const start = formatTripDate(period.startDateKey, true);
+  if (!period.endDateKey || period.endDateKey === period.startDateKey) return start;
+  const sameYear = period.startDateKey.slice(0, 4) === period.endDateKey.slice(0, 4);
+  return `${start} ~ ${formatTripDate(period.endDateKey, !sameYear)}`;
+}
+
+function getInternationalTripRows(people: ScheduleAssignmentPersonStats[]) {
+  return people
+    .flatMap((person) => person.internationalTrips.map((trip) => ({ name: person.name, trip })))
+    .sort(
+      (left, right) =>
+        left.trip.startDateKey.localeCompare(right.trip.startDateKey) || left.name.localeCompare(right.name, "ko"),
+    );
+}
+
+function getDomesticTripPeople(people: ScheduleAssignmentPersonStats[]) {
+  return people
+    .filter((person) => person.domesticTripCount > 0)
+    .sort(
+      (left, right) =>
+        right.domesticTripCount - left.domesticTripCount ||
+        right.domesticTripDays - left.domesticTripDays ||
+        left.name.localeCompare(right.name, "ko"),
+    );
 }
 
 function getSortValue(person: ScheduleAssignmentPersonStats, key: SortKey) {
@@ -66,6 +100,19 @@ function buildStatsSheetRows(stats: ScheduleAssignmentYearStats, people: Schedul
       sum((person) => person.domesticTripCount),
       sum((person) => person.internationalTripCount),
     ],
+    [],
+    ["해외출장"],
+    ["이름", "목적지·출장명", "기간", "일수"],
+    ...getInternationalTripRows(people).map(({ name, trip }) => [
+      name,
+      trip.label || "출장명 없음",
+      formatTripPeriod(trip),
+      trip.dayCount,
+    ]),
+    [],
+    ["국내출장"],
+    ["이름", "건수", "총 일수"],
+    ...getDomesticTripPeople(people).map((person) => [person.name, person.domesticTripCount, person.domesticTripDays]),
   ] satisfies SimpleXlsxCell[][];
 }
 
@@ -166,7 +213,8 @@ export function ScheduleAssignmentStatsPage() {
     const bytes = buildSimpleXlsx({
       name: `${stats.evaluationYear}년 평가`,
       rows,
-      columnWidths: [12, 10, ...stats.monthKeys.map(() => 8), 10, 10, 10],
+      // 아래쪽 출장 표(목적지·기간·일자)가 2~3열을 함께 쓰므로 그 열만 넓힌다.
+      columnWidths: [12, 16, ...stats.monthKeys.map((_, index) => (index === 0 ? 16 : 8)), 10, 10, 10],
     });
     downloadXlsxFile(bytes, `일정배정_통계_${stats.evaluationYear}년평가.xlsx`);
   };
@@ -234,6 +282,83 @@ export function ScheduleAssignmentStatsPage() {
           )}
         </div>
       </article>
+
+      {stats ? <ScheduleAssignmentTripDetails people={stats.people} /> : null}
     </section>
   );
 }
+
+/** 해외출장(목적지·기간·일수)과 국내출장(건수·총 일수) 표. */
+export function ScheduleAssignmentTripDetails({ people }: { people: ScheduleAssignmentPersonStats[] }) {
+  const internationalTripRows = useMemo(() => getInternationalTripRows(people), [people]);
+  const domesticTripPeople = useMemo(() => getDomesticTripPeople(people), [people]);
+
+  return (
+    <>
+      <article className="panel" style={{ minWidth: 0 }}>
+        <div className="panel-pad" style={{ display: "grid", gap: 10, overflowX: "auto" }}>
+          <strong style={{ fontSize: 18 }}>해외출장 ({internationalTripRows.length}건)</strong>
+          {internationalTripRows.length === 0 ? (
+            <div className="status note">해당 기간에 해외출장이 없습니다.</div>
+          ) : (
+            <table style={tripTableStyle}>
+              <thead>
+                <tr style={tripHeadRowStyle}>
+                  <th style={tripCellStyle}>이름</th>
+                  <th style={tripCellStyle}>목적지·출장명</th>
+                  <th style={tripCellStyle}>기간</th>
+                  <th style={tripCellStyle}>일수</th>
+                </tr>
+              </thead>
+              <tbody>
+                {internationalTripRows.map(({ name, trip }, index) => (
+                  <tr key={`${name}-${trip.startDateKey}-${index}`} style={tripBodyRowStyle}>
+                    <td style={{ ...tripCellStyle, fontWeight: 600 }}>{name}</td>
+                    <td style={{ ...tripCellStyle, fontWeight: 600 }}>
+                      {trip.label || <span className="muted">출장명 없음</span>}
+                    </td>
+                    <td style={tripCellStyle}>{formatTripPeriod(trip)}</td>
+                    <td style={tripCellStyle}>{trip.dayCount}일</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </article>
+
+      <article className="panel" style={{ minWidth: 0 }}>
+        <div className="panel-pad" style={{ display: "grid", gap: 10, overflowX: "auto" }}>
+          <strong style={{ fontSize: 18 }}>국내출장</strong>
+          {domesticTripPeople.length === 0 ? (
+            <div className="status note">해당 기간에 국내출장이 없습니다.</div>
+          ) : (
+            <table style={tripTableStyle}>
+              <thead>
+                <tr style={tripHeadRowStyle}>
+                  <th style={tripCellStyle}>이름</th>
+                  <th style={tripCellStyle}>건수</th>
+                  <th style={tripCellStyle}>총 일수</th>
+                </tr>
+              </thead>
+              <tbody>
+                {domesticTripPeople.map((person) => (
+                  <tr key={person.name} style={tripBodyRowStyle}>
+                    <td style={{ ...tripCellStyle, fontWeight: 600 }}>{person.name}</td>
+                    <td style={tripCellStyle}>{person.domesticTripCount}건</td>
+                    <td style={tripCellStyle}>{person.domesticTripDays}일</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </article>
+    </>
+  );
+}
+
+const tripTableStyle = { width: "100%", borderCollapse: "collapse", fontSize: 14, textAlign: "center" } as const;
+const tripHeadRowStyle = { borderBottom: "1px solid rgba(148,163,184,.4)" } as const;
+const tripBodyRowStyle = { borderBottom: "1px solid rgba(148,163,184,.18)", verticalAlign: "top" } as const;
+const tripCellStyle = { padding: "8px 6px", whiteSpace: "nowrap" } as const;

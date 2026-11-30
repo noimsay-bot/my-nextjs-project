@@ -3108,6 +3108,18 @@ export interface ScheduleAssignmentPersonStats {
   dayTripCount: number;
   domesticTripCount: number;
   internationalTripCount: number;
+  /** 국내출장 총 일수(출장마다 일수를 더한 값). */
+  domesticTripDays: number;
+  /** 해외출장 목적지·기간(시작일순). */
+  internationalTrips: ScheduleAssignmentInternationalTrip[];
+}
+
+export interface ScheduleAssignmentInternationalTrip {
+  /** 일정배정에서 입력한 출장 태그 이름(목적지·출장명). */
+  label: string;
+  startDateKey: string;
+  endDateKey: string;
+  dayCount: number;
 }
 
 export interface ScheduleAssignmentYearStats {
@@ -3154,6 +3166,8 @@ export function getScheduleAssignmentYearStats(
       dayTripCount: 0,
       domesticTripCount: 0,
       internationalTripCount: 0,
+      domesticTripDays: 0,
+      internationalTrips: [],
     };
     personMap.set(name, created);
     return created;
@@ -3207,10 +3221,24 @@ export function getScheduleAssignmentYearStats(
     card.items.forEach((item) => {
       if (item.travelType !== "당일출장" && item.travelType !== "국내출장" && item.travelType !== "해외출장") return;
       const person = getPerson(personName);
-      if (item.travelType === "당일출장") person.dayTripCount += 1;
-      else if (item.travelType === "국내출장") person.domesticTripCount += 1;
-      else person.internationalTripCount += 1;
+      if (item.travelType === "당일출장") {
+        person.dayTripCount += 1;
+      } else if (item.travelType === "국내출장") {
+        person.domesticTripCount += 1;
+        person.domesticTripDays += item.dayCount;
+      } else {
+        person.internationalTripCount += 1;
+        person.internationalTrips.push({
+          label: item.tripTagLabel.trim(),
+          startDateKey: item.startDateKey,
+          endDateKey: item.endDateKey,
+          dayCount: item.dayCount,
+        });
+      }
     });
+  });
+  personMap.forEach((person) => {
+    person.internationalTrips.sort((left, right) => left.startDateKey.localeCompare(right.startDateKey));
   });
 
   return {
