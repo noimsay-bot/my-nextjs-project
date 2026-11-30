@@ -3234,56 +3234,104 @@ export function getFinalCutCards(monthKey?: string) {
       .filter(Boolean),
   );
   const personMap = new Map<string, FinalCutScheduleItem[]>();
-  const stableIdOccurrenceMap = new Map<string, number>();
+  // 같은 날짜·사람·일정 내용이 이미 만든 카드 수. 여러 월 묶음/행에 겹쳐 저장된 같은 일정은 한 번만 만든다.
+  const createdStableIdCountMap = new Map<string, number>();
 
+  // 날짜별 근무표 하루(청와대 토글일 판단용). 해당 날짜의 실제 월 시트를 우선한다.
+  const dayByDateKey = new Map<string, { day: DaySchedule; isOwnMonth: boolean }>();
   schedules.forEach((monthSchedule) => {
-    const monthEntries = store.entries[monthSchedule.monthKey] ?? {};
-    const monthRows = store.rows[monthSchedule.monthKey] ?? {};
+    monthSchedule.days.forEach((day) => {
+      const isOwnMonth = day.month === monthSchedule.month && day.year === monthSchedule.year;
+      const current = dayByDateKey.get(day.dateKey);
+      if (current && (current.isOwnMonth || !isOwnMonth)) return;
+      dayByDateKey.set(day.dateKey, { day, isOwnMonth });
+    });
+  });
 
-    monthSchedule.days
-      .filter((day) => day.month === monthSchedule.month)
-      .forEach((day) => {
-        const rows = getScheduleAssignmentRows(day, monthRows[day.dateKey] ?? createDefaultScheduleAssignmentDayRows(), bigEvents);
-        rows.forEach((row) => {
-          const personName = row.name.trim();
-          if (!personName) return;
-          if (hiddenNames.has(personName)) return;
-          if (!shouldIncludeFinalCutDuty(row.duty)) return;
-          const entry = monthEntries[row.key];
-          if (!entry) return;
+  // 근무표 행 키와 맞춰 보지 않고 저장된 일정배정 칸을 그대로 읽는다.
+  // 근무표가 바뀌어 행 키가 어긋나거나, 같은 날 두 번째 일정이 다른 월 시트(이월 날짜)에 저장돼도
+  // 일정 하나당 정제본 카드 하나가 만들어진다.
+  Object.keys(store.entries)
+    .sort((left, right) => left.localeCompare(right))
+    .forEach((bucketMonthKey) => {
+      const monthEntries = store.entries[bucketMonthKey] ?? {};
+      const bucketRows = store.rows[bucketMonthKey] ?? {};
 
-          entry.schedules
-            .map((schedule) => schedule.trim())
-            .filter(Boolean)
-            .forEach((schedule, index) => {
-              const legacyId = `${monthSchedule.monthKey}::${row.key}::${index}`;
-              const stableIdBase = [
-                "final-cut-v2",
-                day.dateKey,
-                encodeURIComponent(personName.normalize("NFC")),
-                encodeURIComponent(schedule.normalize("NFC").replace(/\s+/g, " ").trim()),
-              ].join("::");
-              const occurrence = stableIdOccurrenceMap.get(stableIdBase) ?? 0;
-              stableIdOccurrenceMap.set(stableIdBase, occurrence + 1);
-              const id = `${stableIdBase}::${occurrence}`;
-              const decision = Object.prototype.hasOwnProperty.call(finalCutStore, id)
-                ? finalCutStore[id]
-                : finalCutStore[legacyId] ?? "";
-              const item: FinalCutScheduleItem = {
-                id,
-                legacyId,
-                dateKey: day.dateKey,
-                duty: row.duty,
-                schedule,
-                decision,
-              };
-              const current = personMap.get(personName) ?? [];
-              current.push(item);
-              personMap.set(personName, current);
-            });
+      Object.entries(monthEntries).forEach(([rowKey, entry]) => {
+        const scheduleTexts = (entry?.schedules ?? []).map((schedule) => (schedule ?? "").trim()).filter(Boolean);
+        if (scheduleTexts.length === 0) return;
+
+        const [dateKey, category, ...restParts] = rowKey.split("::");
+        if (!dateKey || !category || !isScheduleAssignmentDateKey(dateKey)) return;
+        if (monthKey && dateKey.slice(0, 7) !== monthKey) return;
+
+        const dayRows = bucketRows[dateKey] ?? createDefaultScheduleAssignmentDayRows();
+        if (dayRows.deletedRowKeys.includes(rowKey)) return;
+
+        let rawName = "";
+        let rawDuty = "";
+        if (category === "custom") {
+          const addedRow = dayRows.addedRows.find((row) => row.id === restParts.join("::"));
+          if (!addedRow) return;
+          rawName = addedRow.name;
+          rawDuty = addedRow.duty;
+        } else {
+          if (category === "휴가" || category === "제크") return;
+          const day = dayByDateKey.get(dateKey)?.day;
+          if (day && category === BLUE_HOUSE_CATEGORY && isBlueHouseToggleDay(day)) return;
+          const override = dayRows.rowOverrides[rowKey];
+          rawName = override?.name || restParts.slice(1).join("::");
+          rawDuty = override?.duty || getScheduleCategoryLabel(category);
+          // 같은 표시(근무·이름)의 추가 행이 있으면 근무표 기본 행은 화면에서 숨겨지므로 제외한다.
+          const signature = getScheduleAssignmentRowDisplaySignature({ name: rawName, duty: rawDuty });
+          if (
+            signature &&
+            dayRows.addedRows.some((row) => getScheduleAssignmentRowDisplaySignature(row) === signature)
+          ) {
+            return;
+          }
+        }
+
+        const personName = rawName.trim();
+        if (!personName) return;
+        if (hiddenNames.has(personName)) return;
+        const duty = getScheduleAssignmentBigEventDuty(dateKey, personName, bigEvents) || rawDuty;
+        if (!shouldIncludeFinalCutDuty(duty)) return;
+
+        const occurrenceInEntry = new Map<string, number>();
+        scheduleTexts.forEach((schedule, index) => {
+          const legacyId = `${bucketMonthKey}::${rowKey}::${index}`;
+          const stableIdBase = [
+            "final-cut-v2",
+            dateKey,
+            encodeURIComponent(personName.normalize("NFC")),
+            encodeURIComponent(schedule.normalize("NFC").replace(/\s+/g, " ").trim()),
+          ].join("::");
+          const occurrence = occurrenceInEntry.get(stableIdBase) ?? 0;
+          occurrenceInEntry.set(stableIdBase, occurrence + 1);
+          // 다른 칸에서 이미 같은 일정 카드를 만들었다면 중복으로 보고 건너뛴다.
+          const createdCount = createdStableIdCountMap.get(stableIdBase) ?? 0;
+          if (occurrence < createdCount) return;
+          createdStableIdCountMap.set(stableIdBase, occurrence + 1);
+
+          const id = `${stableIdBase}::${occurrence}`;
+          const decision = Object.prototype.hasOwnProperty.call(finalCutStore, id)
+            ? finalCutStore[id]
+            : finalCutStore[legacyId] ?? "";
+          const item: FinalCutScheduleItem = {
+            id,
+            legacyId,
+            dateKey,
+            duty,
+            schedule,
+            decision,
+          };
+          const current = personMap.get(personName) ?? [];
+          current.push(item);
+          personMap.set(personName, current);
         });
       });
-  });
+    });
 
   return Array.from(personMap.entries())
     .map(([name, items]) => ({
