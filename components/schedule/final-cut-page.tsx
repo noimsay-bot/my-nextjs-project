@@ -14,7 +14,7 @@ import {
   refreshTeamLeadMetaState,
   updateFinalCutDecision,
 } from "@/lib/team-lead/storage";
-import { getTeamLeadEvaluationMonthKeys } from "@/lib/team-lead/evaluation-year";
+import { getRecentTeamLeadEvaluationYears, getTeamLeadEvaluationMonthKeys } from "@/lib/team-lead/evaluation-year";
 
 const FOCUS_REFRESH_THROTTLE_MS = 60_000;
 
@@ -98,6 +98,14 @@ function formatQuarterRange(group: FinalCutQuarterGroup) {
   if (group.quarter === 2) return `${group.year}년 3월 ~ ${group.year}년 5월`;
   if (group.quarter === 3) return `${group.year}년 6월 ~ ${group.year}년 8월`;
   return `${group.year}년 9월 ~ ${group.year}년 11월`;
+}
+
+const QUARTER_NUMBERS: FinalCutQuarterNumber[] = [1, 2, 3, 4];
+
+function getDefaultQuarterKey(year: number) {
+  const now = new Date();
+  const today = getQuarterMeta(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
+  return `${year}-Q${today.year === year ? today.quarter : 1}`;
 }
 
 function buildQuarterGroups(monthKeys: string[]) {
@@ -212,7 +220,8 @@ function reconcileDecisionDrafts(
 export function FinalCutPage() {
   const evaluationYear = useTeamLeadEvaluationYear();
   const [quarterGroups, setQuarterGroups] = useState<FinalCutQuarterGroup[]>([]);
-  const [selectedQuarterKey, setSelectedQuarterKey] = useState("");
+  const [selectedYear, setSelectedYear] = useState(evaluationYear);
+  const [selectedQuarterKey, setSelectedQuarterKey] = useState(() => getDefaultQuarterKey(evaluationYear));
   const [cards, setCards] = useState<FinalCutPersonCard[]>([]);
   const [decisionDrafts, setDecisionDrafts] = useState<Record<string, FinalCutDecision>>({});
   const [expandedNames, setExpandedNames] = useState<string[]>([]);
@@ -221,7 +230,7 @@ export function FinalCutPage() {
 
   const refreshCards = useCallback(async () => {
     await Promise.all([refreshScheduleState(), refreshTeamLeadMetaState()]);
-    const evaluationMonthKeys = getTeamLeadEvaluationMonthKeys(evaluationYear);
+    const evaluationMonthKeys = getTeamLeadEvaluationMonthKeys(selectedYear);
     const initialScheduleMonthKeys = getTeamLeadSchedules().map((schedule) => schedule.monthKey);
     const generatedState = readStoredScheduleState();
     const generatedMonthKeys = generatedState.generatedHistory.map((schedule) => schedule.monthKey);
@@ -235,17 +244,16 @@ export function FinalCutPage() {
     const nextMonthKeys = Array.from(new Set([...evaluationMonthKeys, ...baseMonthKeys, ...generatedMonthKeys])).sort(
       (left, right) => left.localeCompare(right),
     );
-    const nextQuarterGroups = buildQuarterGroups(nextMonthKeys);
-    const fallbackQuarterKey = nextQuarterGroups[0]?.key ?? "";
-
-    setQuarterGroups(nextQuarterGroups);
-    setSelectedQuarterKey((current) =>
-      nextQuarterGroups.some((group) => group.key === current) ? current : fallbackQuarterKey,
-    );
+    setQuarterGroups(buildQuarterGroups(nextMonthKeys));
 
     const nextCards = getFinalCutCards();
     setCards(nextCards);
     setDecisionDrafts((current) => reconcileDecisionDrafts(nextCards, current));
+  }, [selectedYear]);
+
+  useEffect(() => {
+    setSelectedYear(evaluationYear);
+    setSelectedQuarterKey(getDefaultQuarterKey(evaluationYear));
   }, [evaluationYear]);
 
   useEffect(() => {
@@ -280,10 +288,32 @@ export function FinalCutPage() {
     };
   }, [refreshCards]);
 
-  const selectedQuarterGroup = useMemo(
-    () => quarterGroups.find((group) => group.key === selectedQuarterKey) ?? null,
-    [quarterGroups, selectedQuarterKey],
+  const yearOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([...getRecentTeamLeadEvaluationYears(selectedYear), ...quarterGroups.map((group) => group.year)]),
+      ).sort((left, right) => left - right),
+    [quarterGroups, selectedYear],
   );
+  const quarterOptions = useMemo<FinalCutQuarterGroup[]>(
+    () =>
+      QUARTER_NUMBERS.map((quarter) => ({
+        key: `${selectedYear}-Q${quarter}`,
+        year: selectedYear,
+        quarter,
+        monthKeys: [],
+      })),
+    [selectedYear],
+  );
+  const selectedQuarterGroup = useMemo(
+    () => quarterOptions.find((group) => group.key === selectedQuarterKey) ?? null,
+    [quarterOptions, selectedQuarterKey],
+  );
+
+  const selectYear = (year: number) => {
+    setSelectedYear(year);
+    setSelectedQuarterKey(getDefaultQuarterKey(year));
+  };
   const displayCards = useMemo(
     () => mergeCardsWithDecisionDrafts(cards, decisionDrafts),
     [cards, decisionDrafts],
@@ -330,17 +360,31 @@ export function FinalCutPage() {
                 <span className="muted">{formatQuarterRange(selectedQuarterGroup)}</span>
               ) : null}
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {quarterGroups.map((group) => (
-                <button
-                  key={group.key}
-                  type="button"
-                  className={`btn ${selectedQuarterKey === group.key ? "white" : ""}`}
-                  onClick={() => setSelectedQuarterKey(group.key)}
-                >
-                  {formatQuarterLabel(group)}
-                </button>
-              ))}
+            <div style={{ display: "grid", gap: 8, justifyItems: "end" }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {yearOptions.map((year) => (
+                  <button
+                    key={year}
+                    type="button"
+                    className={`btn ${selectedYear === year ? "white" : ""}`}
+                    onClick={() => selectYear(year)}
+                  >
+                    {year}년
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {quarterOptions.map((group) => (
+                  <button
+                    key={group.key}
+                    type="button"
+                    className={`btn ${selectedQuarterKey === group.key ? "white" : ""}`}
+                    onClick={() => setSelectedQuarterKey(group.key)}
+                  >
+                    {group.quarter}분기
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
           {message ? <div className={`status ${message.tone}`}>{message.text}</div> : null}
