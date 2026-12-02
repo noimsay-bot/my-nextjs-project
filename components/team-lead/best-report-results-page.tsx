@@ -61,8 +61,9 @@ function buildBestReportPrintBody(reviewers: TeamLeadBestReportReviewer[], rows:
 
 export function BestReportResultsPage() {
   const evaluationYear = useTeamLeadEvaluationYear();
-  const currentEvaluationYear = getTeamLeadEvaluationYear();
-  const isCurrentEvaluationYear = evaluationYear === currentEvaluationYear;
+  const [liveQuarterYear, setLiveQuarterYear] = useState<number | null>(null);
+  // 확정 전 결과는 달력이 아니라 그 분기가 속한 평가연도에서 보여준다(12월에 넘어가도 2026년 4분기는 2026에서 확정).
+  const showsLiveQuarter = evaluationYear === (liveQuarterYear ?? getTeamLeadEvaluationYear());
   const [reviewers, setReviewers] = useState<TeamLeadBestReportReviewer[]>([]);
   const [rows, setRows] = useState<TeamLeadBestReportResultsRow[]>([]);
   const [reviewerDetails, setReviewerDetails] = useState<TeamLeadBestReportReviewerDetailRow[]>([]);
@@ -83,6 +84,7 @@ export function BestReportResultsPage() {
       setReviewerDetails(workspace.reviewerDetails);
       setSavedQuarters(workspace.savedQuarters);
       setSubmissionStatus(workspace.submissionStatus);
+      setLiveQuarterYear(workspace.nextQuarter.year);
       setSelectedResultKey((current) =>
         current === "current" || workspace.savedQuarters.some((quarter) => quarter.key === current) ? current : "current",
       );
@@ -137,7 +139,7 @@ export function BestReportResultsPage() {
 
   useEffect(() => {
     setSelectedResultKey((current) => {
-      if (isCurrentEvaluationYear) {
+      if (showsLiveQuarter) {
         if (current === "current") return current;
         if (visibleSavedQuarters.some((quarter) => quarter.key === current)) return current;
         return "current";
@@ -146,7 +148,7 @@ export function BestReportResultsPage() {
         ? current
         : (visibleSavedQuarters[0]?.key ?? "current");
     });
-  }, [isCurrentEvaluationYear, visibleSavedQuarters]);
+  }, [showsLiveQuarter, visibleSavedQuarters]);
 
   const selectedQuarter = useMemo(
     () => visibleSavedQuarters.find((quarter) => quarter.key === selectedResultKey) ?? null,
@@ -154,15 +156,15 @@ export function BestReportResultsPage() {
   );
 
   const displayedReviewers =
-    selectedQuarter?.reviewers ?? (isCurrentEvaluationYear && selectedResultKey === "current" ? reviewers : []);
+    selectedQuarter?.reviewers ?? (showsLiveQuarter && selectedResultKey === "current" ? reviewers : []);
   const displayedRows =
-    selectedQuarter?.rows ?? (isCurrentEvaluationYear && selectedResultKey === "current" ? rows : []);
+    selectedQuarter?.rows ?? (showsLiveQuarter && selectedResultKey === "current" ? rows : []);
   const displayedReviewerDetails =
     selectedQuarter?.reviewerDetails ??
-    (isCurrentEvaluationYear && selectedResultKey === "current" ? reviewerDetails : []);
+    (showsLiveQuarter && selectedResultKey === "current" ? reviewerDetails : []);
   const selectedResultLabel = selectedQuarter
     ? selectedQuarter.label
-    : isCurrentEvaluationYear && selectedResultKey === "current"
+    : showsLiveQuarter && selectedResultKey === "current"
       ? "현재 영상평가 결과"
       : `${evaluationYear}년 저장 결과`;
 
@@ -307,7 +309,7 @@ export function BestReportResultsPage() {
             <button type="button" className="btn" onClick={handlePrint} disabled={loading || displayedRows.length === 0}>
               인쇄
             </button>
-            {isCurrentEvaluationYear && selectedResultKey === "current" ? (
+            {showsLiveQuarter && selectedResultKey === "current" ? (
               <button
                 type="button"
                 className="btn"
@@ -330,7 +332,7 @@ export function BestReportResultsPage() {
         </div>
       </article>
 
-      {isCurrentEvaluationYear && selectedResultKey === "current" ? (
+      {showsLiveQuarter && selectedResultKey === "current" ? (
         <article className="panel">
           <div className="panel-pad" style={{ display: "grid", gap: 12 }}>
             <div className="chip">제출 현황</div>
@@ -383,7 +385,7 @@ export function BestReportResultsPage() {
           <div className="chip">저장된 분기</div>
           <strong style={{ fontSize: 22 }}>저장된 영상평가 결과</strong>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {isCurrentEvaluationYear ? (
+            {showsLiveQuarter ? (
               <button
                 type="button"
                 onClick={() => setSelectedResultKey("current")}
