@@ -20,7 +20,7 @@ test("reference notes print pages include visible notes and escape user text", (
   );
 
   expect(pages).toHaveLength(1);
-  expect(pages[0].title).toBe("정량평가");
+  expect(pages[0].title).toBe("보완평가");
   expect(pages[0].bodyHtml).toContain("2025년 12월 ~ 2026년 11월 기준");
   expect(pages[0].bodyHtml).toContain("미저장 초안 포함");
   expect(pages[0].bodyHtml).toContain("김영묵");

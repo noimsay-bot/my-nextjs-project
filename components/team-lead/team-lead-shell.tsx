@@ -16,7 +16,7 @@ const items = [
   { href: "/team-lead/live-safety", label: "라이브 무사고" },
   { href: "/team-lead/overall-score", label: "개인별 점수" },
   { href: "/team-lead/overall-score-summary", label: "종합점수" },
-  { href: "/team-lead/reference-notes", label: "정량평가" },
+  { href: "/team-lead/reference-notes", label: "보완평가" },
   { href: "/team-lead/mobile-live", label: "모바일 라이브" },
   { href: "/team-lead/statistics", label: "통계" },
 ];

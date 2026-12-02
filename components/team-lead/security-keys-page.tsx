@@ -314,7 +314,7 @@ export function SecurityKeysPage() {
             </button>
           </div>
           <div className="status note">
-            총괄팀장 데이터(점수판·정량평가·기여도·분기 결과)는 이 열쇠가 있는 기기에서만 열 수 있게 됩니다. 서버와
+            총괄팀장 데이터(점수판·보완평가·기여도·분기 결과)는 이 열쇠가 있는 기기에서만 열 수 있게 됩니다. 서버와
             개발자는 내용을 볼 수 없습니다.
           </div>
           {meta?.enabled && status?.protectedData?.plaintext === 0 && status.protectedData.outdated === 0 ? (
@@ -477,7 +477,7 @@ export function SecurityKeysPage() {
                   : "남은 데이터 암호화 마치기"}
             </strong>
             <span className="muted" style={{ fontSize: 13 }}>
-              점수판·정량평가·기여도·분기 결과를 암호문으로 바꿉니다. 바꾼 뒤에는 열쇠가 있는 기기에서만 보이고, 서버와
+              점수판·보완평가·기여도·분기 결과를 암호문으로 바꿉니다. 바꾼 뒤에는 열쇠가 있는 기기에서만 보이고, 서버와
               개발자는 내용을 볼 수 없습니다. 몇 초면 끝나며 화면 내용은 그대로입니다.
             </span>
             {!meta.enabled ? (
