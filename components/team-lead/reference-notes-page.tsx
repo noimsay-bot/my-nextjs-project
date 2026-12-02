@@ -57,7 +57,7 @@ export function ReferenceNotesPage() {
     } catch (error) {
       setMessage({
         tone: "warn",
-        text: error instanceof Error ? error.message : "참고사항을 불러오지 못했습니다.",
+        text: error instanceof Error ? error.message : "보완평가를 불러오지 못했습니다.",
       });
     } finally {
       setLoading(false);
@@ -125,7 +125,7 @@ export function ReferenceNotesPage() {
 
   const printReferenceNotes = () => {
     if (cardsWithDrafts.length === 0) {
-      setMessage({ tone: "warn", text: "인쇄할 참고사항 카드가 없습니다." });
+      setMessage({ tone: "warn", text: "인쇄할 보완평가 카드가 없습니다." });
       return;
     }
 
@@ -140,7 +140,7 @@ export function ReferenceNotesPage() {
         hasUnsavedDrafts: cardsWithDrafts.some((card) => card.dirty),
       },
     );
-    const ok = printTeamLeadDocument("참고사항", pages);
+    const ok = printTeamLeadDocument("보완평가", pages);
     if (!ok) {
       setMessage({ tone: "warn", text: "인쇄 화면을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요." });
     }
@@ -151,7 +151,7 @@ export function ReferenceNotesPage() {
       <article className="panel">
         <div className="panel-pad" style={{ display: "grid", gap: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <div className="chip">참고사항</div>
+            <div className="chip">보완평가</div>
             <button
               type="button"
               className="btn"
@@ -161,11 +161,11 @@ export function ReferenceNotesPage() {
               인쇄
             </button>
           </div>
-          <strong style={{ fontSize: 24 }}>참고사항</strong>
+          <strong style={{ fontSize: 24 }}>보완평가</strong>
           <span className="muted" style={{ fontSize: 13 }}>
             {evaluationYear - 1}년 12월 ~ {evaluationYear}년 11월 기준
           </span>
-          <div className="status note">팀장 평가 대상 기준 사람카드입니다. 옵저버는 참고사항과 점수 관리 대상에서 제외됩니다.</div>
+          <div className="status note">팀장 평가 대상 기준 사람카드입니다. 옵저버는 보완평가와 점수 관리 대상에서 제외됩니다.</div>
           {message ? <div className={`status ${message.tone}`}>{message.text}</div> : null}
         </div>
       </article>
@@ -239,7 +239,7 @@ export function ReferenceNotesPage() {
             </article>
           ))
         ) : (
-          <div className="status note">{loading ? "불러오는 중입니다." : "표시할 참고사항 카드가 없습니다."}</div>
+          <div className="status note">{loading ? "불러오는 중입니다." : "표시할 보완평가 카드가 없습니다."}</div>
         )}
       </section>
     </section>

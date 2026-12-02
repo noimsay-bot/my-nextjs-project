@@ -136,7 +136,7 @@ export function buildTeamLeadReferenceNotesPrintPages(
   const draftLabel = options.hasUnsavedDrafts ? " · 미저장 초안 포함" : "";
 
   return groups.map((group, pageIndex) => ({
-    title: groups.length > 1 ? `참고사항 (${pageIndex + 1}/${groups.length})` : "참고사항",
+    title: groups.length > 1 ? `보완평가 (${pageIndex + 1}/${groups.length})` : "보완평가",
     size: group.length >= 6 ? "dense" : "standard",
     bodyHtml: `
       <div class="team-lead-print-note">${escapeHtml(periodLabel)} · 현재 화면 입력값 기준${draftLabel}</div>
@@ -150,7 +150,7 @@ export function buildTeamLeadReferenceNotesPrintPages(
           <tr>
             <th>이름</th>
             <th>구분</th>
-            <th>참고사항</th>
+            <th>보완평가</th>
           </tr>
         </thead>
         <tbody>

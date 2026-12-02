@@ -4406,7 +4406,7 @@ export async function getTeamLeadReferenceNotesWorkspace(
 ): Promise<TeamLeadReferenceNotesWorkspace> {
   const session = await getPrivilegedPortalSession();
   if (!session || (session.role !== "team_lead" && session.role !== "admin")) {
-    throw new Error("참고사항 조회 권한이 없습니다.");
+    throw new Error("보완평가 조회 권한이 없습니다.");
   }
 
   const supabase = await getPrivilegedSupabaseClient();
@@ -4460,7 +4460,7 @@ export async function saveTeamLeadReferenceNotes(
 ) {
   const session = await getPrivilegedPortalSession();
   if (!session || (session.role !== "team_lead" && session.role !== "admin")) {
-    return { ok: false as const, message: "참고사항 저장 권한이 없습니다." };
+    return { ok: false as const, message: "보완평가 저장 권한이 없습니다." };
   }
 
   const supabase = await getPrivilegedSupabaseClient();
@@ -4505,13 +4505,13 @@ export async function saveTeamLeadReferenceNotes(
   } catch (error) {
     return {
       ok: false as const,
-      message: error instanceof Error ? error.message : "참고사항 저장에 실패했습니다.",
+      message: error instanceof Error ? error.message : "보완평가 저장에 실패했습니다.",
     };
   }
 
   return {
     ok: true as const,
-    message: "참고사항을 저장했습니다.",
+    message: "보완평가를 저장했습니다.",
   };
 }
 
