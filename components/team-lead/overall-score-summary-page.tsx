@@ -21,7 +21,12 @@ import {
   TeamLeadRankingGroupKey,
   TeamLeadWeightedQuarterSummaryRow,
 } from "@/lib/team-lead/scoreboard";
-import { formatMemberTeamLabel, getMemberTeamState, refreshMemberTeams } from "@/lib/team-lead/member-teams";
+import {
+  formatMemberTeamLabel,
+  getMemberTeamState,
+  refreshMemberTeams,
+  type MemberTeam,
+} from "@/lib/team-lead/member-teams";
 import { downloadOverallScoreXlsx } from "@/lib/team-lead/overall-score-export";
 import {
   refreshTeamLeadAssignmentMonths,
@@ -32,6 +37,39 @@ import {
 } from "@/lib/team-lead/storage";
 
 const FOCUS_REFRESH_THROTTLE_MS = 60_000;
+
+// 소속팀 색 구분: 1팀 하늘색, 2팀 주황색, 미지정 회색.
+const TEAM_TONES = {
+  1: { accent: "#38bdf8", row: "rgba(14,165,233,.07)", text: "#bae6fd", background: "rgba(14,165,233,.16)", border: "rgba(56,189,248,.45)", printText: "#0369a1", printBackground: "#e0f2fe" },
+  2: { accent: "#f59e0b", row: "rgba(245,158,11,.07)", text: "#fde68a", background: "rgba(245,158,11,.16)", border: "rgba(251,191,36,.45)", printText: "#b45309", printBackground: "#fef3c7" },
+  none: { accent: "#64748b", row: "transparent", text: "#cbd5e1", background: "rgba(148,163,184,.12)", border: "rgba(148,163,184,.35)", printText: "#475569", printBackground: "#f1f5f9" },
+} as const;
+
+function getTeamTone(team: MemberTeam | null) {
+  return team ? TEAM_TONES[team] : TEAM_TONES.none;
+}
+
+function TeamBadge({ team }: { team: MemberTeam | null }) {
+  const tone = getTeamTone(team);
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        padding: "3px 10px",
+        borderRadius: 999,
+        fontSize: 12,
+        fontWeight: 800,
+        whiteSpace: "nowrap",
+        color: tone.text,
+        background: tone.background,
+        border: `1px solid ${tone.border}`,
+      }}
+    >
+      {formatMemberTeamLabel(team)}
+    </span>
+  );
+}
 
 function formatScore(score: number) {
   return score.toFixed(1);
@@ -53,7 +91,7 @@ function buildOverallRankingPrintPage(group: TeamLeadOverallRankingGroup) {
         <tr>
           <td>${card.rank}</td>
           <td><strong>${escapeTeamLeadPrintHtml(card.name)}</strong></td>
-          <td>${escapeTeamLeadPrintHtml(formatMemberTeamLabel(card.team))}</td>
+          <td style="color:${getTeamTone(card.team).printText};background:${getTeamTone(card.team).printBackground};font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact">${escapeTeamLeadPrintHtml(formatMemberTeamLabel(card.team))}</td>
           <td>${formatScore(card.totalScore)}점</td>
           <td>${formatScore(card.finalCutScore)}점</td>
           <td>${formatScore(card.videoReviewScore)}점</td>
@@ -558,6 +596,11 @@ export function OverallScoreSummaryPage() {
               </button>
             ))}
           </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }} className="muted">
+            <span style={{ fontSize: 13 }}>소속팀</span>
+            <TeamBadge team={1} />
+            <TeamBadge team={2} />
+          </div>
           <div style={{ overflowX: "auto" }}>
             <table className="team-lead-summary-table" style={{ width: "100%", minWidth: 920, borderCollapse: "collapse" }}>
               <thead>
@@ -587,10 +630,23 @@ export function OverallScoreSummaryPage() {
                   </tr>
                 ) : null}
                 {ranking.map((card, index) => (
-                  <tr key={`overall-summary-${card.name}-${index}`}>
-                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 800 }}>{card.rank}</td>
-                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 800 }}>{card.name}</td>
-                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatMemberTeamLabel(card.team)}</td>
+                  <tr key={`overall-summary-${card.name}-${index}`} style={{ background: getTeamTone(card.team).row }}>
+                    <td
+                      style={{
+                        padding: "12px",
+                        borderBottom: "1px solid rgba(255,255,255,.07)",
+                        borderLeft: `4px solid ${getTeamTone(card.team).accent}`,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {card.rank}
+                    </td>
+                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 800, color: getTeamTone(card.team).text }}>
+                      {card.name}
+                    </td>
+                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>
+                      <TeamBadge team={card.team} />
+                    </td>
                     <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatScore(card.totalScore)}점</td>
                     <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatScore(card.finalCutScore)}점</td>
                     <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatScore(card.videoReviewScore)}점</td>
