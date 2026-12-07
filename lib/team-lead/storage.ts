@@ -16,6 +16,7 @@ import {
   isBlueHouseToggleDay,
 } from "@/lib/schedule/constants";
 import { getPublishedSchedules } from "@/lib/schedule/published";
+import { normalizeMemberTeam, type MemberTeam } from "@/lib/team-lead/member-teams";
 import { readStoredScheduleState } from "@/lib/schedule/storage";
 import { DaySchedule, GeneratedSchedule, ScheduleAssignmentNameTag, ScheduleBigEvent } from "@/lib/schedule/types";
 import {
@@ -3524,6 +3525,8 @@ export interface AdminProfileItem {
   loginId: string;
   name: string;
   role: UserRole;
+  /** 평가순위 집계용 소속팀. 권한·근무표에는 쓰지 않는다. */
+  team: MemberTeam | null;
   approved: boolean;
   createdAt: string;
   updatedAt: string;
@@ -3531,6 +3534,8 @@ export interface AdminProfileItem {
 
 export interface AdminWorkspace {
   profiles: AdminProfileItem[];
+  /** profiles.team 컬럼을 읽을 수 있으면 true (DB SQL 적용 전이면 false) */
+  teamAvailable: boolean;
   reviewManagement: ReviewManagementWorkspace;
 }
 
@@ -3798,6 +3803,7 @@ function formatAdminProfile(row: ReviewManagementProfileRow): AdminProfileItem {
     loginId: row.login_id ?? "",
     name: row.name,
     role,
+    team: null,
     approved: row.approved,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -5038,8 +5044,21 @@ export async function getAdminWorkspace(): Promise<AdminWorkspace> {
     throw new Error(profileError.message);
   }
 
+  // 소속팀은 별도 조회한다. 컬럼이 아직 없으면(SQL 적용 전) 팀 없이 기존처럼 동작한다.
+  const { data: teamRows, error: teamError } = await supabase
+    .from("profiles")
+    .select("id, team")
+    .returns<Array<{ id: string; team: number | null }>>();
+  const teamByProfileId = new Map(
+    (teamError ? [] : teamRows ?? []).map((row) => [row.id, normalizeMemberTeam(row.team)] as const),
+  );
+
   return {
-    profiles: (profiles ?? []).map(formatAdminProfile),
+    profiles: (profiles ?? []).map((row) => ({
+      ...formatAdminProfile(row),
+      team: teamByProfileId.get(row.id) ?? null,
+    })),
+    teamAvailable: !teamError,
     reviewManagement: await getReviewManagementWorkspaceInternal(),
   };
 }
@@ -5049,6 +5068,8 @@ export async function updateAdminProfileAccess(
   input: {
     role: AdminProfileItem["role"];
     approved: boolean;
+    /** 생략하면 소속팀은 바꾸지 않는다. */
+    team?: MemberTeam | null;
   },
 ) {
   const session = await getPrivilegedPortalSession();
@@ -5071,10 +5092,29 @@ export async function updateAdminProfileAccess(
     return { ok: false as const, message: error?.message ?? "프로필을 저장하지 못했습니다." };
   }
 
+  // 소속팀은 role 저장과 분리해서 저장한다. 컬럼이 없어도 등급 저장은 그대로 성공한다.
+  let team: MemberTeam | null = null;
+  if (input.team !== undefined) {
+    const { data: teamRow, error: teamError } = await supabase
+      .from("profiles")
+      .update({ team: input.team })
+      .eq("id", profileId)
+      .select("id, team")
+      .single<{ id: string; team: number | null }>();
+
+    if (teamError || !teamRow) {
+      return {
+        ok: false as const,
+        message: `등급은 저장했지만 소속팀은 저장하지 못했습니다. ${teamError?.message ?? ""}`.trim(),
+      };
+    }
+    team = normalizeMemberTeam(teamRow.team);
+  }
+
   return {
     ok: true as const,
     message: "사용자 권한을 저장했습니다.",
-    profile: formatAdminProfile(data),
+    profile: { ...formatAdminProfile(data), team },
   };
 }
 

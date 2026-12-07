@@ -135,12 +135,42 @@ function buildStoredZip(files: Array<{ path: string; content: string }>) {
   return output;
 }
 
-export function buildSimpleXlsx(sheet: SimpleXlsxSheet) {
-  const sheetName = escapeXml(sheet.name.replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Sheet1");
+function toSheetName(name: string, index: number, usedNames: Set<string>) {
+  const base = name.replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || `Sheet${index + 1}`;
+  let candidate = base;
+  for (let suffix = 2; usedNames.has(candidate.toLowerCase()); suffix += 1) {
+    const tail = ` (${suffix})`;
+    candidate = `${base.slice(0, 31 - tail.length)}${tail}`;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+/** 시트 여러 장짜리 .xlsx. 시트 이름은 31자로 자르고 중복이면 번호를 붙인다. */
+export function buildSimpleXlsxWorkbook(sheets: SimpleXlsxSheet[]) {
+  const usedNames = new Set<string>();
+  const targetSheets = sheets.length ? sheets : [{ name: "Sheet1", rows: [] }];
+  const sheetNames = targetSheets.map((sheet, index) => escapeXml(toSheetName(sheet.name, index, usedNames)));
+  const sheetOverrides = targetSheets
+    .map(
+      (_, index) =>
+        `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join("");
+  const workbookSheets = sheetNames
+    .map((name, index) => `<sheet name="${name}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`)
+    .join("");
+  const workbookRelationships = targetSheets
+    .map(
+      (_, index) =>
+        `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`,
+    )
+    .join("");
+
   return buildStoredZip([
     {
       path: "[Content_Types].xml",
-      content: `${XML_HEADER}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+      content: `${XML_HEADER}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheetOverrides}</Types>`,
     },
     {
       path: "_rels/.rels",
@@ -148,12 +178,19 @@ export function buildSimpleXlsx(sheet: SimpleXlsxSheet) {
     },
     {
       path: "xl/workbook.xml",
-      content: `${XML_HEADER}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      content: `${XML_HEADER}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${workbookSheets}</sheets></workbook>`,
     },
     {
       path: "xl/_rels/workbook.xml.rels",
-      content: `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+      content: `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${workbookRelationships}</Relationships>`,
     },
-    { path: "xl/worksheets/sheet1.xml", content: buildSheetXml(sheet) },
+    ...targetSheets.map((sheet, index) => ({
+      path: `xl/worksheets/sheet${index + 1}.xml`,
+      content: buildSheetXml(sheet),
+    })),
   ]);
+}
+
+export function buildSimpleXlsx(sheet: SimpleXlsxSheet) {
+  return buildSimpleXlsxWorkbook([sheet]);
 }

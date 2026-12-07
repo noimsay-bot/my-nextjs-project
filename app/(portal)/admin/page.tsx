@@ -24,6 +24,7 @@ import {
   type CustomerSupportMessageWorkspace,
 } from "@/lib/portal/customer-support";
 import { getMemberLevelMap, type MemberLevelSnapshot } from "@/lib/portal/member-level";
+import { formatMemberTeamLabel, MEMBER_TEAMS, type MemberTeam } from "@/lib/team-lead/member-teams";
 import {
   getAdminPageVisitAnalytics,
   PageVisitAnalytics,
@@ -92,17 +93,41 @@ const adminRoleOrder: Record<RoleOption, number> = {
   member: 7,
 };
 
+// 소속팀(1팀/2팀)을 받는 등급. 소속팀은 평가순위 집계에만 쓰고 권한·근무표에는 영향이 없다.
+const TEAM_ASSIGNABLE_ROLES = new Set<RoleOption>(["member", "outlet", "admin", "reviewer"]);
+
+// 등급 선택지: 팀원(member)은 "1팀" / "2팀" 두 항목으로 나눠 보여 준다. DB role은 둘 다 member다.
+type RoleSelectValue = Exclude<RoleOption, "member"> | `member:${MemberTeam}`;
+
+function toRoleSelectValue(role: RoleOption, team: MemberTeam | null): RoleSelectValue {
+  return role === "member" ? `member:${team ?? 1}` : role;
+}
+
+function parseRoleSelectValue(value: string): { role: RoleOption; team: MemberTeam | null } {
+  if (value === "member:1" || value === "member:2") {
+    return { role: "member", team: value === "member:2" ? 2 : 1 };
+  }
+  return { role: value as RoleOption, team: null };
+}
+
+function getRoleDisplayLabel(role: RoleOption, team: MemberTeam | null, teamAvailable: boolean) {
+  if (role === "member") return teamAvailable ? formatMemberTeamLabel(team) : roleLabels.member;
+  if (teamAvailable && TEAM_ASSIGNABLE_ROLES.has(role)) return `${roleLabels[role]} · ${formatMemberTeamLabel(team)}`;
+  return roleLabels[role];
+}
+
 function notifyCustomerSupportAdminCountChanged() {
   window.dispatchEvent(new Event(CUSTOMER_SUPPORT_ADMIN_COUNT_EVENT));
 }
 
 const permissionGuides = [
   {
-    title: "팀원",
+    title: "1팀 / 2팀",
     tone: {} as CSSProperties,
     lines: [
-      "홈, 휴가 신청, 베스트리포트 제출 화면을 사용할 수 있습니다.",
+      "기존 팀원 등급과 같습니다. 홈, 휴가 신청, 베스트리포트 제출 화면을 사용할 수 있습니다.",
       "근무 관리, 총괄팀장 페이지, 관리자 페이지는 들어갈 수 없습니다.",
+      "1팀·2팀 구분은 총괄팀장 종합점수 순위 집계에만 쓰이고 근무표와 권한에는 영향이 없습니다.",
     ],
   },
   {
@@ -118,7 +143,7 @@ const permissionGuides = [
     tone: roleToneStyles.outlet ?? {},
     lines: [
       "팀원과 같은 메뉴와 신청 권한을 사용할 수 있습니다.",
-      "총괄팀장 개인별 점수와 종합점수 명단에는 포함되지 않습니다.",
+      "소속팀(1팀/2팀)을 함께 지정하며, 종합점수에서는 소속팀 출입처 순위로 따로 집계됩니다.",
     ],
   },
   {
@@ -539,6 +564,8 @@ export default function AdminPage() {
   const [expandedProcessedSupportIds, setExpandedProcessedSupportIds] = useState<Set<string>>(() => new Set());
   const [customerSupportFeedbackDrafts, setCustomerSupportFeedbackDrafts] = useState<Record<string, string>>({});
   const [draftRoles, setDraftRoles] = useState<Record<string, RoleOption>>({});
+  const [draftTeams, setDraftTeams] = useState<Record<string, MemberTeam | null>>({});
+  const [teamAvailable, setTeamAvailable] = useState(false);
   const hiddenCustomerSupportIdsRef = useRef<Set<string>>(new Set());
 
   async function refresh() {
@@ -562,6 +589,10 @@ export default function AdminPage() {
       setDraftRoles(
         Object.fromEntries(workspace.profiles.map((profile) => [profile.id, profile.role])),
       );
+      setDraftTeams(
+        Object.fromEntries(workspace.profiles.map((profile) => [profile.id, profile.team])),
+      );
+      setTeamAvailable(workspace.teamAvailable);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "admin 데이터를 불러오지 못했습니다.");
     } finally {
@@ -586,7 +617,13 @@ export default function AdminPage() {
     const visibleProfiles = !keyword
       ? profiles
       : profiles.filter((profile) =>
-          [profile.name, profile.loginId, profile.email, profile.role]
+          [
+            profile.name,
+            profile.loginId,
+            profile.email,
+            profile.role,
+            getRoleDisplayLabel(profile.role, profile.team, teamAvailable),
+          ]
             .join(" ")
             .toLowerCase()
             .includes(keyword),
@@ -598,7 +635,7 @@ export default function AdminPage() {
       if (leftRank !== rightRank) return leftRank - rightRank;
       return left.name.localeCompare(right.name, "ko");
     });
-  }, [profiles, query]);
+  }, [profiles, query, teamAvailable]);
 
   const openCustomerSupportCount = useMemo(
     () => customerSupport.items.filter((item) => item.status !== "processed").length,
@@ -1113,6 +1150,12 @@ export default function AdminPage() {
             />
           </div>
 
+          {!loading && profiles.length > 0 && !teamAvailable ? (
+            <div className="status note">
+              소속팀(1팀/2팀) 정보를 읽지 못해 기존 등급 선택만 표시합니다. DB에 소속팀 SQL이 적용되면 1팀/2팀 선택이 나타납니다.
+            </div>
+          ) : null}
+
           <table className="table-like">
             <thead>
               <tr>
@@ -1128,8 +1171,12 @@ export default function AdminPage() {
             <tbody>
               {filteredProfiles.map((profile) => {
                 const draftRole = draftRoles[profile.id] ?? profile.role;
+                const draftTeam = draftTeams[profile.id] ?? profile.team;
+                const draftTeamAssignable = teamAvailable && TEAM_ASSIGNABLE_ROLES.has(draftRole);
+                const effectiveDraftTeam = draftTeamAssignable ? (draftTeam ?? 1) : profile.team;
                 const memberLevel = memberLevelMap.get(profile.id);
-                const dirty = draftRole !== profile.role;
+                const teamDirty = draftTeamAssignable && effectiveDraftTeam !== profile.team;
+                const dirty = draftRole !== profile.role || teamDirty;
 
                 return (
                   <tr key={profile.id}>
@@ -1160,25 +1207,75 @@ export default function AdminPage() {
                             ...(roleToneStyles[draftRole] ?? {}),
                           }}
                         >
-                          {roleLabels[draftRole]}
+                          {getRoleDisplayLabel(draftRole, effectiveDraftTeam, teamAvailable)}
                         </strong>
                         {canManageRoles ? (
-                          <select
-                            className="field-select"
-                            value={draftRole}
-                            onChange={(event) =>
-                              setDraftRoles((current) => ({
-                                ...current,
-                                [profile.id]: event.target.value as RoleOption,
-                              }))
-                            }
-                          >
-                            {roles.map((role) => (
-                              <option key={role} value={role}>
-                                {roleLabels[role]}
-                              </option>
-                            ))}
-                          </select>
+                          teamAvailable ? (
+                            <>
+                              <select
+                                className="field-select"
+                                aria-label={`${profile.name} 등급`}
+                                value={toRoleSelectValue(draftRole, effectiveDraftTeam)}
+                                onChange={(event) => {
+                                  const next = parseRoleSelectValue(event.target.value);
+                                  setDraftRoles((current) => ({ ...current, [profile.id]: next.role }));
+                                  if (next.role === "member") {
+                                    setDraftTeams((current) => ({ ...current, [profile.id]: next.team }));
+                                  }
+                                }}
+                              >
+                                {roles.flatMap((role) =>
+                                  role === "member"
+                                    ? MEMBER_TEAMS.map((team) => (
+                                        <option key={`member:${team}`} value={`member:${team}`}>
+                                          {formatMemberTeamLabel(team)}
+                                        </option>
+                                      ))
+                                    : [
+                                        <option key={role} value={role}>
+                                          {roleLabels[role]}
+                                        </option>,
+                                      ],
+                                )}
+                              </select>
+                              {draftRole !== "member" && TEAM_ASSIGNABLE_ROLES.has(draftRole) ? (
+                                <select
+                                  className="field-select"
+                                  aria-label={`${profile.name} 소속팀`}
+                                  value={String(effectiveDraftTeam ?? 1)}
+                                  onChange={(event) =>
+                                    setDraftTeams((current) => ({
+                                      ...current,
+                                      [profile.id]: event.target.value === "2" ? 2 : 1,
+                                    }))
+                                  }
+                                >
+                                  {MEMBER_TEAMS.map((team) => (
+                                    <option key={team} value={String(team)}>
+                                      소속 {formatMemberTeamLabel(team)}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : null}
+                            </>
+                          ) : (
+                            <select
+                              className="field-select"
+                              value={draftRole}
+                              onChange={(event) =>
+                                setDraftRoles((current) => ({
+                                  ...current,
+                                  [profile.id]: event.target.value as RoleOption,
+                                }))
+                              }
+                            >
+                              {roles.map((role) => (
+                                <option key={role} value={role}>
+                                  {roleLabels[role]}
+                                </option>
+                              ))}
+                            </select>
+                          )
                         ) : null}
                       </div>
                     </td>
@@ -1213,6 +1310,7 @@ export default function AdminPage() {
                               const result = await updateAdminProfileAccess(profile.id, {
                                 role: draftRole,
                                 approved: profile.approved,
+                                ...(teamDirty ? { team: effectiveDraftTeam } : {}),
                               });
                               setMessage(
                                 result.ok && draftRole === "team_lead" && profile.role !== "team_lead"

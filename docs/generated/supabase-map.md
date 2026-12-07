@@ -10,17 +10,17 @@
 
 ## 요약
 
-- SQL 파일: 67
+- SQL 파일: 68
 - 테이블 선언: 67
 - enum 선언: 1
 - policy 선언: 233
-- function 선언: 90
-- trigger 선언: 59
+- function 선언: 91
+- trigger 선언: 60
 - RLS enable 선언: 67
 - table grant 선언: 98
 - table revoke 선언: 72
 - function execute grant 선언: 64
-- function execute revoke 선언: 43
+- function execute revoke 선언: 44
 
 ## Tables
 
@@ -589,6 +589,7 @@
 | public.get_partner_schedule_assignment_items | supabase/incremental_my_schedule_overflow_month_items.sql |
 | public.get_partner_schedule_assignment_items | supabase/schema.sql |
 | public.get_portal_support_summary | supabase/incremental_vercel_egress_rpc_and_community_attachments.sql |
+| public.guard_profile_privileged_changes | supabase/incremental_profiles_member_team.sql |
 | public.guard_profile_privileged_changes | supabase/incremental_restrict_admin_privilege_escalation.sql |
 | public.guard_profile_privileged_changes | supabase/schema.sql |
 | public.guard_team_lead_key_envelope_change | supabase/incremental_team_lead_e2e_delete_guard.sql |
@@ -740,6 +741,7 @@
 | public.get_partner_schedule_assignment_items(date) | supabase/incremental_my_schedule_overflow_month_items.sql |
 | public.get_partner_schedule_assignment_items(date) | supabase/schema.sql |
 | public.get_portal_support_summary() | supabase/incremental_vercel_egress_rpc_and_community_attachments.sql |
+| public.guard_profile_privileged_changes() | supabase/incremental_profiles_member_team.sql |
 | public.guard_profile_privileged_changes() | supabase/incremental_restrict_admin_privilege_escalation.sql |
 | public.guard_profile_privileged_changes() | supabase/schema.sql |
 | public.is_admin() | supabase/incremental_restore_rls_helper_execute.sql |
@@ -769,6 +771,7 @@
 | --- | --- |
 | block_team_lead_protected_state_delete | supabase/incremental_team_lead_e2e_delete_guard.sql |
 | block_team_lead_protected_state_delete | supabase/schema.sql |
+| guard_profile_privileged_changes | supabase/incremental_profiles_member_team.sql |
 | guard_profile_privileged_changes | supabase/incremental_restrict_admin_privilege_escalation.sql |
 | guard_profile_privileged_changes | supabase/schema.sql |
 | guard_team_lead_key_envelope_change | supabase/incremental_team_lead_e2e_delete_guard.sql |
