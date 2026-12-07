@@ -7,6 +7,8 @@ create table if not exists public.profiles (
   name text not null,
   role public.app_role not null default 'member',
   approved boolean not null default false,
+  -- 평가순위 집계용 소속팀(1/2). 권한·근무표에는 쓰지 않는다. (incremental_profiles_member_team.sql)
+  team smallint check (team is null or team in (1, 2)),
   created_at timestamptz not null default timezone('utc', now()),
   updated_at timestamptz not null default timezone('utc', now())
 );
@@ -197,6 +199,11 @@ begin
 
   if new.role is distinct from old.role then
     raise exception '권한 등급은 총괄팀장만 변경할 수 있습니다.'
+      using errcode = '42501';
+  end if;
+
+  if new.team is distinct from old.team then
+    raise exception '소속팀은 총괄팀장만 변경할 수 있습니다.'
       using errcode = '42501';
   end if;
 

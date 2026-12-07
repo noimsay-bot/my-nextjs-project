@@ -18,6 +18,7 @@ import {
   refreshTeamLeadMetaState,
 } from "@/lib/team-lead/storage";
 import { getTeamLeadEvaluationYear } from "@/lib/team-lead/evaluation-year";
+import { getMemberTeamState, type MemberTeam } from "@/lib/team-lead/member-teams";
 import { teamLeadProtectedState } from "@/lib/team-lead/e2e-state";
 
 export const TEAM_LEAD_SCOREBOARD_EVENT = "j-team-lead-scoreboard-updated";
@@ -65,6 +66,30 @@ export interface TeamLeadOverallScoreCard {
   broadcastAccidentScore: number;
   liveSafetyScore: number;
   finalCutQuarterScores: FinalCutQuarterScoreItem[];
+}
+
+/** 종합점수 순위 구분: 팀원(팀원·관리자·평가자 포함)과 출입처는 한 순위에 섞지 않는다. */
+export type TeamLeadRankingKind = "member" | "outlet";
+
+export type TeamLeadRankingGroupKey = "all-member" | "team1-member" | "team1-outlet" | "team2-member" | "team2-outlet";
+
+export interface TeamLeadRankedOverallScoreCard extends TeamLeadOverallScoreCard {
+  rank: number;
+  team: MemberTeam | null;
+  kind: TeamLeadRankingKind;
+}
+
+export interface TeamLeadOverallRankingGroup {
+  key: TeamLeadRankingGroupKey;
+  label: string;
+  team: MemberTeam | null;
+  kind: TeamLeadRankingKind;
+  cards: TeamLeadRankedOverallScoreCard[];
+}
+
+export interface TeamLeadOverallMemberInfo {
+  team: MemberTeam | null;
+  kind: TeamLeadRankingKind;
 }
 
 export type TeamLeadSummaryQuarterKey = "12-2" | "3-5" | "6-8" | "9-11";
@@ -833,4 +858,75 @@ export function getOverallScoreCards(evaluationYear = getTeamLeadEvaluationYear(
       } satisfies TeamLeadOverallScoreCard;
     })
     .sort((left, right) => right.totalScore - left.totalScore || left.name.localeCompare(right.name, "ko"));
+}
+
+const OVERALL_RANKING_GROUP_DEFINITIONS: ReadonlyArray<{
+  key: TeamLeadRankingGroupKey;
+  label: string;
+  team: MemberTeam | null;
+  kind: TeamLeadRankingKind;
+}> = [
+  { key: "all-member", label: "전체 팀원 (1·2팀)", team: null, kind: "member" },
+  { key: "team1-member", label: "1팀 팀원", team: 1, kind: "member" },
+  { key: "team1-outlet", label: "1팀 출입처", team: 1, kind: "outlet" },
+  { key: "team2-member", label: "2팀 팀원", team: 2, kind: "member" },
+  { key: "team2-outlet", label: "2팀 출입처", team: 2, kind: "outlet" },
+];
+
+/**
+ * 종합점수 대상자 이름별 소속팀·구분(팀원/출입처).
+ * 평가자(canReview)·reviewer 등급은 순위 구분에 영향을 주지 않고 팀원으로 집계한다.
+ */
+export function getOverallScoreMemberInfoMap() {
+  const { teamByProfileId } = getMemberTeamState();
+  const infoByName = new Map<string, TeamLeadOverallMemberInfo>();
+
+  getUsers()
+    .filter((user) => user.status === "ACTIVE")
+    .filter((user) => !isTeamLeadScoringExcludedRole(user.role))
+    .forEach((user) => {
+      const name = user.username.trim();
+      if (!name) return;
+      const info: TeamLeadOverallMemberInfo = {
+        team: teamByProfileId.get(user.id) ?? null,
+        kind: user.role === "outlet" ? "outlet" : "member",
+      };
+      const existing = infoByName.get(name);
+      if (!existing || (!existing.team && info.team)) {
+        infoByName.set(name, info);
+      }
+    });
+
+  return infoByName;
+}
+
+/** 점수는 전체 대상자 기준으로 한 번만 계산하고, 그룹별로 순위만 다시 매긴다. 동점은 같은 순위다. */
+export function getOverallRankingGroups(evaluationYear = getTeamLeadEvaluationYear()): TeamLeadOverallRankingGroup[] {
+  const cards = getOverallScoreCards(evaluationYear);
+  const infoByName = getOverallScoreMemberInfoMap();
+
+  return OVERALL_RANKING_GROUP_DEFINITIONS.map((definition) => {
+    const groupCards = cards.filter((card) => {
+      const info = infoByName.get(card.name);
+      if (!info || info.kind !== definition.kind) return false;
+      return definition.team === null || info.team === definition.team;
+    });
+
+    let previousScore: number | null = null;
+    let previousRank = 0;
+    const rankedCards = groupCards.map((card, index) => {
+      const rank = previousScore !== null && card.totalScore === previousScore ? previousRank : index + 1;
+      previousScore = card.totalScore;
+      previousRank = rank;
+      const info = infoByName.get(card.name);
+      return {
+        ...card,
+        rank,
+        team: info?.team ?? null,
+        kind: info?.kind ?? definition.kind,
+      } satisfies TeamLeadRankedOverallScoreCard;
+    });
+
+    return { ...definition, cards: rankedCards };
+  });
 }

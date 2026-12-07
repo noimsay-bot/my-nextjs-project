@@ -9,14 +9,20 @@ import { refreshScheduleState, SCHEDULE_STATE_EVENT } from "@/lib/schedule/stora
 import {
   getContributionSummaryRows,
   getFinalCutSummaryRows,
-  getOverallScoreCards,
+  getOverallRankingGroups,
+  getOverallScoreMemberInfoMap,
   getVideoReviewSummaryRows,
   refreshScoreboardState,
   TEAM_LEAD_SCOREBOARD_EVENT,
   TeamLeadFinalCutSummaryRow,
+  TeamLeadOverallRankingGroup,
   TeamLeadOverallScoreCard,
+  TeamLeadRankedOverallScoreCard,
+  TeamLeadRankingGroupKey,
   TeamLeadWeightedQuarterSummaryRow,
 } from "@/lib/team-lead/scoreboard";
+import { formatMemberTeamLabel, getMemberTeamState, refreshMemberTeams } from "@/lib/team-lead/member-teams";
+import { downloadOverallScoreXlsx } from "@/lib/team-lead/overall-score-export";
 import {
   refreshTeamLeadAssignmentMonths,
   TEAM_LEAD_CONTRIBUTION_EVENT,
@@ -40,14 +46,14 @@ function averageOf(cards: TeamLeadOverallScoreCard[], selector: (card: TeamLeadO
   return cards.reduce((sum, card) => sum + selector(card), 0) / cards.length;
 }
 
-function buildOverallRankingPrintPage(cards: TeamLeadOverallScoreCard[]) {
-  const rows = [...cards]
-    .sort((left, right) => right.totalScore - left.totalScore || left.name.localeCompare(right.name, "ko"))
+function buildOverallRankingPrintPage(group: TeamLeadOverallRankingGroup) {
+  const rows = group.cards
     .map(
-      (card, index) => `
+      (card) => `
         <tr>
-          <td>${index + 1}</td>
+          <td>${card.rank}</td>
           <td><strong>${escapeTeamLeadPrintHtml(card.name)}</strong></td>
+          <td>${escapeTeamLeadPrintHtml(formatMemberTeamLabel(card.team))}</td>
           <td>${formatScore(card.totalScore)}점</td>
           <td>${formatScore(card.finalCutScore)}점</td>
           <td>${formatScore(card.videoReviewScore)}점</td>
@@ -59,13 +65,14 @@ function buildOverallRankingPrintPage(cards: TeamLeadOverallScoreCard[]) {
     .join("");
 
   return {
-    title: "종합점수",
+    title: `종합점수 - ${group.label}`,
     bodyHtml: `
       <table class="team-lead-print-table">
         <thead>
           <tr>
             <th>순위</th>
             <th>이름</th>
+            <th>소속팀</th>
             <th>총점</th>
             <th>정제본</th>
             <th>영상평가</th>
@@ -74,7 +81,7 @@ function buildOverallRankingPrintPage(cards: TeamLeadOverallScoreCard[]) {
             <th>라이브 무사고</th>
           </tr>
         </thead>
-        <tbody>${rows}</tbody>
+        <tbody>${rows || '<tr><td colspan="9">대상자가 없습니다.</td></tr>'}</tbody>
       </table>`,
     size: "dense",
   } satisfies TeamLeadPrintPage;
@@ -342,7 +349,9 @@ function FinalCutSummaryTable({ rows }: { rows: TeamLeadFinalCutSummaryRow[] }) 
 
 export function OverallScoreSummaryPage() {
   const evaluationYear = useTeamLeadEvaluationYear();
-  const [cards, setCards] = useState<TeamLeadOverallScoreCard[]>([]);
+  const [rankingGroups, setRankingGroups] = useState<TeamLeadOverallRankingGroup[]>([]);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<TeamLeadRankingGroupKey>("all-member");
+  const [teamMessage, setTeamMessage] = useState<string | null>(null);
   const [videoReviewRows, setVideoReviewRows] = useState<TeamLeadWeightedQuarterSummaryRow[]>([]);
   const [contributionRows, setContributionRows] = useState<TeamLeadWeightedQuarterSummaryRow[]>([]);
   const [finalCutRows, setFinalCutRows] = useState<TeamLeadFinalCutSummaryRow[]>([]);
@@ -350,7 +359,8 @@ export function OverallScoreSummaryPage() {
   const lastFocusRefreshAtRef = useRef(0);
 
   const syncFromCache = useCallback(() => {
-    setCards(getOverallScoreCards(evaluationYear));
+    setRankingGroups(getOverallRankingGroups(evaluationYear));
+    setTeamMessage(getMemberTeamState().message);
     setVideoReviewRows(getVideoReviewSummaryRows(evaluationYear));
     setContributionRows(getContributionSummaryRows(evaluationYear));
     setFinalCutRows(getFinalCutSummaryRows(evaluationYear));
@@ -358,7 +368,7 @@ export function OverallScoreSummaryPage() {
 
   useEffect(() => {
     const refresh = async () => {
-      await Promise.all([refreshUsers(), refreshScheduleState(), refreshScoreboardState()]);
+      await Promise.all([refreshUsers(), refreshScheduleState(), refreshScoreboardState(), refreshMemberTeams()]);
       await refreshTeamLeadAssignmentMonths(getTeamLeadEvaluationMonthKeys(evaluationYear));
       syncFromCache();
     };
@@ -396,10 +406,13 @@ export function OverallScoreSummaryPage() {
     };
   }, [evaluationYear, syncFromCache]);
 
-  const ranking = useMemo(
-    () => [...cards].sort((left, right) => right.totalScore - left.totalScore || left.name.localeCompare(right.name, "ko")),
-    [cards],
+  const selectedGroup = useMemo(
+    () => rankingGroups.find((group) => group.key === selectedGroupKey) ?? rankingGroups[0] ?? null,
+    [rankingGroups, selectedGroupKey],
   );
+  const ranking: TeamLeadRankedOverallScoreCard[] = useMemo(() => selectedGroup?.cards ?? [], [selectedGroup]);
+  const cards: TeamLeadOverallScoreCard[] = ranking;
+  const hasAnyRankingCards = rankingGroups.some((group) => group.cards.length > 0);
   const topCard = ranking[0] ?? null;
   const bottomCard = ranking[ranking.length - 1] ?? null;
 
@@ -417,7 +430,7 @@ export function OverallScoreSummaryPage() {
 
   const handlePrint = () => {
     const ok = printTeamLeadDocument("종합점수", [
-      buildOverallRankingPrintPage(ranking),
+      ...rankingGroups.map((group) => buildOverallRankingPrintPage(group)),
       buildWeightedPrintPage("영상평가", videoReviewRows, "중간 합계", (row) => ((row.quarterScores[0]?.score ?? 0) + (row.quarterScores[1]?.score ?? 0)) * 0.2),
       buildWeightedPrintPage("팀 기여도", contributionRows, "중간 합계", (row) => (row.quarterScores[0]?.score ?? 0) + (row.quarterScores[1]?.score ?? 0)),
       buildFinalCutPrintPage(finalCutRows),
@@ -425,6 +438,21 @@ export function OverallScoreSummaryPage() {
 
     if (!ok) {
       setMessage({ tone: "warn", text: "인쇄 화면을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요." });
+    }
+  };
+
+  const handleExcelDownload = () => {
+    try {
+      downloadOverallScoreXlsx({
+        evaluationYear,
+        rankingGroups,
+        memberInfoByName: getOverallScoreMemberInfoMap(),
+        videoReviewRows,
+        contributionRows,
+        finalCutRows,
+      });
+    } catch {
+      setMessage({ tone: "warn", text: "엑셀 파일을 만들지 못했습니다. 잠시 후 다시 시도해 주세요." });
     }
   };
 
@@ -438,10 +466,17 @@ export function OverallScoreSummaryPage() {
             {evaluationYear - 1}년 12월 ~ {evaluationYear}년 11월 기준
           </span>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn" onClick={handlePrint} disabled={cards.length === 0}>
+            <button type="button" className="btn" onClick={handlePrint} disabled={!hasAnyRankingCards}>
               인쇄
             </button>
+            <button type="button" className="btn" onClick={handleExcelDownload} disabled={!hasAnyRankingCards}>
+              엑셀
+            </button>
           </div>
+          <div className="status note">
+            점수는 전체 인원 기준으로 한 번 계산하고, 팀원과 출입처를 나눠 소속팀별로 순위를 매깁니다. 평균·최고·최저는 선택한 순위 기준입니다.
+          </div>
+          {teamMessage ? <div className="status warn">{teamMessage}</div> : null}
           {message ? <div className={`status ${message.tone}`}>{message.text}</div> : null}
         </div>
       </article>
@@ -508,12 +543,26 @@ export function OverallScoreSummaryPage() {
 
       <article className="panel">
         <div className="panel-pad" style={{ display: "grid", gap: 12 }}>
-          <strong style={{ fontSize: 18 }}>전체 순위</strong>
+          <strong style={{ fontSize: 18 }}>{selectedGroup?.label ?? "순위"} 순위</strong>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="tablist" aria-label="순위 구분">
+            {rankingGroups.map((group) => (
+              <button
+                key={group.key}
+                type="button"
+                role="tab"
+                aria-selected={group.key === selectedGroup?.key}
+                className={group.key === selectedGroup?.key ? "btn primary" : "btn"}
+                onClick={() => setSelectedGroupKey(group.key)}
+              >
+                {group.label} ({group.cards.length})
+              </button>
+            ))}
+          </div>
           <div style={{ overflowX: "auto" }}>
-            <table className="team-lead-summary-table" style={{ width: "100%", minWidth: 840, borderCollapse: "collapse" }}>
+            <table className="team-lead-summary-table" style={{ width: "100%", minWidth: 920, borderCollapse: "collapse" }}>
               <thead>
                 <tr>
-                  {["순위", "이름", "총점", "정제본", "영상평가", "팀 기여도", "장비/인적 사고", "라이브 무사고"].map((label) => (
+                  {["순위", "이름", "소속팀", "총점", "정제본", "영상평가", "팀 기여도", "장비/인적 사고", "라이브 무사고"].map((label) => (
                     <th
                       key={label}
                       style={{
@@ -530,10 +579,18 @@ export function OverallScoreSummaryPage() {
                 </tr>
               </thead>
               <tbody>
+                {ranking.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ padding: "12px" }} className="muted">
+                      대상자가 없습니다.
+                    </td>
+                  </tr>
+                ) : null}
                 {ranking.map((card, index) => (
                   <tr key={`overall-summary-${card.name}-${index}`}>
-                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 800 }}>{index + 1}</td>
+                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 800 }}>{card.rank}</td>
                     <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 800 }}>{card.name}</td>
+                    <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatMemberTeamLabel(card.team)}</td>
                     <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatScore(card.totalScore)}점</td>
                     <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatScore(card.finalCutScore)}점</td>
                     <td style={{ padding: "12px", borderBottom: "1px solid rgba(255,255,255,.07)" }}>{formatScore(card.videoReviewScore)}점</td>
