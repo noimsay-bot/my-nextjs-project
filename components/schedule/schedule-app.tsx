@@ -1085,6 +1085,15 @@ export function ScheduleApp() {
     () => (state.generatedHistory.length > 0 ? state.generatedHistory : visibleSchedule ? [visibleSchedule] : []),
     [state.generatedHistory, visibleSchedule],
   );
+  // DESK 월 탭은 이번 달 기준 이전 3개월까지만 노출한다. (예: 12월이면 9월부터)
+  // 이번 달 이후 근무표는 그대로 두고, 현재 보고 있는 달은 항상 남긴다.
+  const deskMonthTabButtons = useMemo(() => {
+    const today = new Date();
+    const oldest = new Date(today.getFullYear(), today.getMonth() - 3, 1);
+    const oldestMonthKey = `${oldest.getFullYear()}-${String(oldest.getMonth() + 1).padStart(2, "0")}`;
+    const currentMonthKey = visibleSchedule?.monthKey ?? visibleMonthKey ?? "";
+    return visibleMonthTabs.filter((item) => item.monthKey >= oldestMonthKey || item.monthKey === currentMonthKey);
+  }, [visibleMonthTabs, visibleSchedule, visibleMonthKey]);
   const visibleTripTagMap = useMemo(
     () => getScheduleAssignmentVisibleTripTagMap(visibleMonthTabs, scheduleAssignmentStore),
     [scheduleAssignmentStore, visibleMonthTabs],
@@ -2481,7 +2490,7 @@ export function ScheduleApp() {
                     alignItems: "center",
                   }}
                 >
-                  {visibleMonthTabs.map((item) => {
+                  {deskMonthTabButtons.map((item) => {
                     const active = item.monthKey === (visibleSchedule?.monthKey ?? visibleMonthKey ?? "");
                     return (
                       <button
