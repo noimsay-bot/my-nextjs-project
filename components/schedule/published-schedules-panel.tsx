@@ -634,16 +634,6 @@ function getCurrentMonthKey() {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 }
 
-// 근무표 월 버튼은 이번 달 기준 이전 3개월까지만 노출한다. (예: 12월이면 9월부터)
-// 이번 달 이후 근무표는 DESK가 생성한 것이므로 제한하지 않는다.
-const PUBLISHED_SCHEDULE_PAST_MONTH_LIMIT = 3;
-
-function getOldestVisiblePublishedMonthKey() {
-  const today = new Date();
-  const oldest = new Date(today.getFullYear(), today.getMonth() - PUBLISHED_SCHEDULE_PAST_MONTH_LIMIT, 1);
-  return `${oldest.getFullYear()}-${String(oldest.getMonth() + 1).padStart(2, "0")}`;
-}
-
 function getCoveredDateRange(
   item: PublishedScheduleItem,
   previousItem?: PublishedScheduleItem | null,
@@ -1478,11 +1468,9 @@ export function PublishedSchedulesPanel({ mode = "page", readOnlyPreview }: Publ
   const activeHiddenMonthKeys = hideMode ? draftHiddenPublishedMonthKeys : hiddenPublishedMonthKeys;
   const activeItems = useMemo(() => {
     if (isHomePreview) return items;
-    const oldestVisibleMonthKey = getOldestVisiblePublishedMonthKey();
-    const recentItems = items.filter((item) => item.monthKey >= oldestVisibleMonthKey);
-    if (hideMode) return recentItems;
+    if (hideMode) return items;
     const hiddenMonthKeySet = new Set(hiddenPublishedMonthKeys);
-    return recentItems.filter((item) => !hiddenMonthKeySet.has(item.monthKey));
+    return items.filter((item) => !hiddenMonthKeySet.has(item.monthKey));
   }, [hiddenPublishedMonthKeys, hideMode, isHomePreview, items]);
 
   useEffect(() => {
