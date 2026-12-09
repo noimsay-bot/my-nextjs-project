@@ -103,6 +103,11 @@ function hasSavedReviewState(entryState: ReturnType<typeof normalizeReviewStateE
   );
 }
 
+function isReviewCardEvaluated(cardState: ReviewCardState | undefined) {
+  if (!cardState) return false;
+  return cardState.checked.length > 0 || cardState.bonusScore > 0 || cardState.bonusComment.trim().length > 0;
+}
+
 function shouldMigrateLocalReviewState(
   entry: SubmissionEntry,
   serverState: ReviewStateStore,
@@ -516,6 +521,31 @@ export default function ReviewPage() {
 
   const submitAllReviews = async () => {
     if (!canEdit || submitting || submissions.length === 0) return;
+
+    const unevaluated = submissions.flatMap((entry) => {
+      const entryState = normalizeReviewStateEntry(reviewStateRef.current[getSubmissionEntryKey(entry)] ?? null, entry);
+      return entry.cards
+        .filter((card) => !isReviewCardEvaluated(entryState.cards[card.id]))
+        .map((card) => ({ entry, card }));
+    });
+
+    if (unevaluated.length > 0) {
+      const submitterNames = Array.from(new Set(unevaluated.map(({ entry }) => entry.submitter)));
+      const namePreview =
+        submitterNames.length > 5
+          ? `${submitterNames.slice(0, 5).join(", ")} 외 ${submitterNames.length - 5}명`
+          : submitterNames.join(", ");
+      const message =
+        `아직 평가하지 않은 리포트가 ${unevaluated.length}건 있어 최종 제출할 수 없습니다.\n` +
+        `미평가 제출자: ${namePreview}\n` +
+        "점수를 줄 항목이 없는 리포트는 코멘트를 남기면 평가한 것으로 처리됩니다.";
+      setSaveMessage(message.replace(/\n/g, " "));
+      window.alert(message);
+      setSelectedEntryKey(getSubmissionEntryKey(unevaluated[0].entry));
+      setSelectedCardId(unevaluated[0].card.id);
+      return;
+    }
+
     const confirmed = window.confirm("평가를 제출하면 다시 평가를 할 수 없습니다.\n평가를 제출하시겠습니까?");
     if (!confirmed) return;
 
