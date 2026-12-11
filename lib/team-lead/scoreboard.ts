@@ -68,10 +68,10 @@ export interface TeamLeadOverallScoreCard {
   finalCutQuarterScores: FinalCutQuarterScoreItem[];
 }
 
-/** 종합점수 순위 구분: 팀원(팀원·관리자·평가자 포함)과 출입처는 한 순위에 섞지 않는다. */
+/** 종합점수 순위 구분: 팀원(팀원·관리자·평가자 포함)과 출입처. 팀별 순위에서는 섞지 않고, 종합순위(all)에는 모두 넣는다. */
 export type TeamLeadRankingKind = "member" | "outlet";
 
-export type TeamLeadRankingGroupKey = "all-member" | "team1-member" | "team1-outlet" | "team2-member" | "team2-outlet";
+export type TeamLeadRankingGroupKey = "all" | "team1-member" | "team1-outlet" | "team2-member" | "team2-outlet";
 
 export interface TeamLeadRankedOverallScoreCard extends TeamLeadOverallScoreCard {
   rank: number;
@@ -83,7 +83,8 @@ export interface TeamLeadOverallRankingGroup {
   key: TeamLeadRankingGroupKey;
   label: string;
   team: MemberTeam | null;
-  kind: TeamLeadRankingKind;
+  /** null이면 팀원·출입처 모두 포함(종합순위) */
+  kind: TeamLeadRankingKind | null;
   cards: TeamLeadRankedOverallScoreCard[];
 }
 
@@ -864,9 +865,9 @@ const OVERALL_RANKING_GROUP_DEFINITIONS: ReadonlyArray<{
   key: TeamLeadRankingGroupKey;
   label: string;
   team: MemberTeam | null;
-  kind: TeamLeadRankingKind;
+  kind: TeamLeadRankingKind | null;
 }> = [
-  { key: "all-member", label: "전체 팀원 (1·2팀)", team: null, kind: "member" },
+  { key: "all", label: "종합순위 (팀원·출입처)", team: null, kind: null },
   { key: "team1-member", label: "1팀 팀원", team: 1, kind: "member" },
   { key: "team1-outlet", label: "1팀 출입처", team: 1, kind: "outlet" },
   { key: "team2-member", label: "2팀 팀원", team: 2, kind: "member" },
@@ -900,6 +901,23 @@ export function getOverallScoreMemberInfoMap() {
   return infoByName;
 }
 
+/**
+ * 소속팀(1팀/2팀)이 지정되지 않아 팀별 순위에서 빠지는 대상자 이름.
+ * 종합순위에는 나오지만 1팀/2팀 팀원·출입처 순위에서는 빠진다.
+ * 소속팀 정보를 아예 못 읽었으면(available=false) 빈 목록을 돌려준다(별도 경고가 뜬다).
+ */
+export function getOverallUnassignedTeamNames(): Record<TeamLeadRankingKind, string[]> {
+  const result: Record<TeamLeadRankingKind, string[]> = { member: [], outlet: [] };
+  if (!getMemberTeamState().available) return result;
+
+  getOverallScoreMemberInfoMap().forEach((info, name) => {
+    if (!info.team) result[info.kind].push(name);
+  });
+  result.member.sort((left, right) => left.localeCompare(right, "ko"));
+  result.outlet.sort((left, right) => left.localeCompare(right, "ko"));
+  return result;
+}
+
 /** 점수는 전체 대상자 기준으로 한 번만 계산하고, 그룹별로 순위만 다시 매긴다. 동점은 같은 순위다. */
 export function getOverallRankingGroups(evaluationYear = getTeamLeadEvaluationYear()): TeamLeadOverallRankingGroup[] {
   const cards = getOverallScoreCards(evaluationYear);
@@ -908,7 +926,8 @@ export function getOverallRankingGroups(evaluationYear = getTeamLeadEvaluationYe
   return OVERALL_RANKING_GROUP_DEFINITIONS.map((definition) => {
     const groupCards = cards.filter((card) => {
       const info = infoByName.get(card.name);
-      if (!info || info.kind !== definition.kind) return false;
+      if (!info) return false;
+      if (definition.kind !== null && info.kind !== definition.kind) return false;
       return definition.team === null || info.team === definition.team;
     });
 
@@ -923,7 +942,7 @@ export function getOverallRankingGroups(evaluationYear = getTeamLeadEvaluationYe
         ...card,
         rank,
         team: info?.team ?? null,
-        kind: info?.kind ?? definition.kind,
+        kind: info?.kind ?? definition.kind ?? "member",
       } satisfies TeamLeadRankedOverallScoreCard;
     });
 

@@ -97,16 +97,19 @@ const adminRoleOrder: Record<RoleOption, number> = {
 const TEAM_ASSIGNABLE_ROLES = new Set<RoleOption>(["member", "outlet", "admin", "reviewer"]);
 
 // 등급 선택지: 팀원(member)은 "1팀" / "2팀" 두 항목으로 나눠 보여 준다. DB role은 둘 다 member다.
-type RoleSelectValue = Exclude<RoleOption, "member"> | `member:${MemberTeam}`;
+// DB에 소속팀이 아직 없으면 "member:none"(미지정)으로 보여 주고, 1팀으로 저장된 것처럼 꾸미지 않는다.
+type RoleSelectValue = Exclude<RoleOption, "member"> | `member:${MemberTeam}` | "member:none";
 
 function toRoleSelectValue(role: RoleOption, team: MemberTeam | null): RoleSelectValue {
-  return role === "member" ? `member:${team ?? 1}` : role;
+  if (role !== "member") return role;
+  return team ? `member:${team}` : "member:none";
 }
 
 function parseRoleSelectValue(value: string): { role: RoleOption; team: MemberTeam | null } {
   if (value === "member:1" || value === "member:2") {
     return { role: "member", team: value === "member:2" ? 2 : 1 };
   }
+  if (value === "member:none") return { role: "member", team: null };
   return { role: value as RoleOption, team: null };
 }
 
@@ -1173,9 +1176,10 @@ export default function AdminPage() {
                 const draftRole = draftRoles[profile.id] ?? profile.role;
                 const draftTeam = draftTeams[profile.id] ?? profile.team;
                 const draftTeamAssignable = teamAvailable && TEAM_ASSIGNABLE_ROLES.has(draftRole);
-                const effectiveDraftTeam = draftTeamAssignable ? (draftTeam ?? 1) : profile.team;
+                // 소속팀이 DB에 없으면 미지정 그대로 보여 준다. (예전에는 1팀으로 보였지만 저장은 안 되어 순위에서 빠졌다.)
+                const effectiveDraftTeam = draftTeamAssignable ? draftTeam : profile.team;
                 const memberLevel = memberLevelMap.get(profile.id);
-                const teamDirty = draftTeamAssignable && effectiveDraftTeam !== profile.team;
+                const teamDirty = draftTeamAssignable && effectiveDraftTeam !== null && effectiveDraftTeam !== profile.team;
                 const dirty = draftRole !== profile.role || teamDirty;
 
                 return (
@@ -1226,11 +1230,20 @@ export default function AdminPage() {
                               >
                                 {roles.flatMap((role) =>
                                   role === "member"
-                                    ? MEMBER_TEAMS.map((team) => (
-                                        <option key={`member:${team}`} value={`member:${team}`}>
-                                          {formatMemberTeamLabel(team)}
-                                        </option>
-                                      ))
+                                    ? [
+                                        ...(draftRole === "member" && !effectiveDraftTeam
+                                          ? [
+                                              <option key="member:none" value="member:none" disabled>
+                                                팀원 · 미지정
+                                              </option>,
+                                            ]
+                                          : []),
+                                        ...MEMBER_TEAMS.map((team) => (
+                                          <option key={`member:${team}`} value={`member:${team}`}>
+                                            {formatMemberTeamLabel(team)}
+                                          </option>
+                                        )),
+                                      ]
                                     : [
                                         <option key={role} value={role}>
                                           {roleLabels[role]}
@@ -1242,7 +1255,7 @@ export default function AdminPage() {
                                 <select
                                   className="field-select"
                                   aria-label={`${profile.name} 소속팀`}
-                                  value={String(effectiveDraftTeam ?? 1)}
+                                  value={effectiveDraftTeam ? String(effectiveDraftTeam) : ""}
                                   onChange={(event) =>
                                     setDraftTeams((current) => ({
                                       ...current,
@@ -1250,6 +1263,11 @@ export default function AdminPage() {
                                     }))
                                   }
                                 >
+                                  {!effectiveDraftTeam ? (
+                                    <option value="" disabled>
+                                      소속 미지정
+                                    </option>
+                                  ) : null}
                                   {MEMBER_TEAMS.map((team) => (
                                     <option key={team} value={String(team)}>
                                       소속 {formatMemberTeamLabel(team)}

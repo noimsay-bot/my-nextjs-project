@@ -11,6 +11,7 @@ import {
   getFinalCutSummaryRows,
   getOverallRankingGroups,
   getOverallScoreMemberInfoMap,
+  getOverallUnassignedTeamNames,
   getVideoReviewSummaryRows,
   refreshScoreboardState,
   TEAM_LEAD_SCOREBOARD_EVENT,
@@ -388,8 +389,12 @@ function FinalCutSummaryTable({ rows }: { rows: TeamLeadFinalCutSummaryRow[] }) 
 export function OverallScoreSummaryPage() {
   const evaluationYear = useTeamLeadEvaluationYear();
   const [rankingGroups, setRankingGroups] = useState<TeamLeadOverallRankingGroup[]>([]);
-  const [selectedGroupKey, setSelectedGroupKey] = useState<TeamLeadRankingGroupKey>("all-member");
+  const [selectedGroupKey, setSelectedGroupKey] = useState<TeamLeadRankingGroupKey>("all");
   const [teamMessage, setTeamMessage] = useState<string | null>(null);
+  const [unassignedTeamNames, setUnassignedTeamNames] = useState<{ member: string[]; outlet: string[] }>({
+    member: [],
+    outlet: [],
+  });
   const [videoReviewRows, setVideoReviewRows] = useState<TeamLeadWeightedQuarterSummaryRow[]>([]);
   const [contributionRows, setContributionRows] = useState<TeamLeadWeightedQuarterSummaryRow[]>([]);
   const [finalCutRows, setFinalCutRows] = useState<TeamLeadFinalCutSummaryRow[]>([]);
@@ -399,6 +404,7 @@ export function OverallScoreSummaryPage() {
   const syncFromCache = useCallback(() => {
     setRankingGroups(getOverallRankingGroups(evaluationYear));
     setTeamMessage(getMemberTeamState().message);
+    setUnassignedTeamNames(getOverallUnassignedTeamNames());
     setVideoReviewRows(getVideoReviewSummaryRows(evaluationYear));
     setContributionRows(getContributionSummaryRows(evaluationYear));
     setFinalCutRows(getFinalCutSummaryRows(evaluationYear));
@@ -512,9 +518,20 @@ export function OverallScoreSummaryPage() {
             </button>
           </div>
           <div className="status note">
-            점수는 전체 인원 기준으로 한 번 계산하고, 팀원과 출입처를 나눠 소속팀별로 순위를 매깁니다. 평균·최고·최저는 선택한 순위 기준입니다.
+            점수는 전체 인원 기준으로 한 번 계산합니다. 종합순위는 팀원·출입처 전체, 그 밖의 순위는 팀원과 출입처를 나눠 소속팀별로 매깁니다. 평균·최고·최저는 선택한 순위 기준입니다.
           </div>
           {teamMessage ? <div className="status warn">{teamMessage}</div> : null}
+          {unassignedTeamNames.outlet.length > 0 || unassignedTeamNames.member.length > 0 ? (
+            <div className="status warn" style={{ display: "grid", gap: 4 }}>
+              <span>소속팀(1팀/2팀)이 지정되지 않은 인원이 있습니다. 종합순위에는 나오지만 1팀/2팀 순위에서는 빠집니다. 관리자 화면 등급에서 소속팀을 지정해 주세요.</span>
+              {unassignedTeamNames.outlet.length > 0 ? (
+                <span>출입처: {unassignedTeamNames.outlet.join(", ")}</span>
+              ) : null}
+              {unassignedTeamNames.member.length > 0 ? (
+                <span>팀원: {unassignedTeamNames.member.join(", ")}</span>
+              ) : null}
+            </div>
+          ) : null}
           {message ? <div className={`status ${message.tone}`}>{message.text}</div> : null}
         </div>
       </article>
